@@ -74,8 +74,8 @@ import math
 # Same moves, depth 10, after enforcing all 4 aces to win: 97.80% (1000)
 masterDeck = []
 numTests = 10000
-searchDepth = 8
-numPossibles = 10
+searchDepth = 6
+numPossibles = 1
 numSuccess = 0
 
 printStuff = False
@@ -261,11 +261,11 @@ class AIAgent:
         else:
             tempResult = 0
             if gameState.pendingCard != 0:
-                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_RIVER), depth + 1) #TODO: Just pass in depth so that tree always terminates without pendingCard?
+                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_RIVER), depth)
                 if tempResult[0] > rating:
                     rating = tempResult[0]
                     nextMove = Move.CARD_TO_RIVER
-                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_CANAL), depth + 1)
+                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_CANAL), depth)
                 if tempResult[0] > rating:
                     rating = tempResult[0]
                     nextMove = Move.CARD_TO_CANAL
