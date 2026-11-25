@@ -73,8 +73,9 @@ import math
 # Same moves, depth  9, after enforcing all 4 aces to win: 97.68% (10000) (2.421 sec/test) (post PC upgrade)
 # Same moves, depth 10, after enforcing all 4 aces to win: 97.80% (1000)
 masterDeck = []
-numTests = 1000
-searchDepth = 6
+numTests = 10000
+searchDepth = 8
+numPossibles = 10
 numSuccess = 0
 
 printStuff = False
@@ -82,21 +83,24 @@ printStuff = False
 class Move(Enum):
     NONE = 0,
     RIVER_TO_RIVER = 1
-    DECK_TO_RIVER  = 2
-    DECK_TO_CANAL  = 3
-    CANAL_TO_RIVER = 4
+    CANAL_TO_RIVER = 2
+    DRAW_CARD = 3
+    CARD_TO_RIVER = 4
+    CARD_TO_CANAL = 5
 
 class GameState:
 
     deck = []
     river = []
     canal = []
+    pendingCard = 0
 
     def __init__(self, prevState=0, move=Move.NONE):
         if prevState == 0:
             self.deck = []
             self.river = []
             self.canal = []
+            self.pendingCard = 0
             for i in range(13):
                 for j in range(4):
                     self.deck.append(i + 1)
@@ -107,15 +111,18 @@ class GameState:
             self.deck = prevState.deck[:]
             self.river = prevState.river[:]
             self.canal = prevState.canal[:]
+            self.pendingCard = prevState.pendingCard
 
             if move == Move.RIVER_TO_RIVER:
                 self.riverToRiver()
-            elif move == Move.DECK_TO_RIVER:
-                self.deckToRiver()
-            elif move == Move.DECK_TO_CANAL:
-                self.deckToCanal()
+            elif move == Move.CARD_TO_RIVER:
+                self.cardToRiver()
+            elif move == Move.CARD_TO_CANAL:
+                self.cardToCanal()
             elif move == Move.CANAL_TO_RIVER:
                 self.canalToRiver()
+            elif move == Move.DRAW_CARD:
+                self.drawCard()
 
         if len(self.river) > 0 and self.river[0] == 1 and self.river.count(1) != len(self.river):
             while self.river[0] == 1:
@@ -126,73 +133,89 @@ class GameState:
 
     def __eq__(self, other):
         if isinstance(other, GameState):
-            return self.river == other.river and self.canal == other.canal and self.deck == other.deck
+            return self.river == other.river and self.canal == other.canal and self.deck == other.deck and self.pendingCard == other.pendingCard
         return False
 
     def __str__(self):
-        return "Canal: " + str(self.canal) + "\nRiver: " + str(self.river) + "\nDeck: " + str(self.deck)
+        return "Canal: " + str(self.canal) + "\nRiver: " + str(self.river) + "\nDeck: " + str(self.deck) + "\nCard: " + str(self.pendingCard)
+
+    def generatePossibleState(self):
+        possibleState = GameState(prevState=self)
+        n = len(possibleState.deck)
+        for i in range(searchDepth):
+            if i >= n:
+                break
+            j = random.randrange(i, n)
+            possibleState.deck[i], possibleState.deck[j] = possibleState.deck[j], possibleState.deck[i]
+        return possibleState
 
     # Only way this is different than before is we only move one to the back, not all consecutive
-    # could effect results for the better or worse
+    # could affect results for the better or worse
     def riverToRiver(self):
-        if len(self.river) > 0:
+        if (len(self.river) > 0) and (self.pendingCard == 0):
             if self.river[0] == 1 or self.river[0] == 2 or self.river[0] == 3:
                 self.river.append(self.river[0])
                 self.river = self.river[1:]
 
-        return
+    def drawCard(self):
+        if (len(self.deck) > 0) and (self.pendingCard == 0):
+            self.pendingCard = self.deck[0]
+            self.deck = self.deck[1:]
 
-    def deckToRiver(self):
-        if len(self.river) == 0:
-            self.river.append(self.deck[0])
-        elif self.deck[0] == self.river[0] and self.deck[0] != 1: # Aces can't cancel out
-            if len(self.river) > 1:
-                if self.river[1] != 1:
-                    self.river = self.river[2:]
+    def cardToRiver(self):
+        if (self.pendingCard != 0):
+            if len(self.river) == 0:
+                self.river.append(self.pendingCard)
+            elif self.pendingCard == self.river[0] and self.pendingCard != 1: # Aces can't cancel out
+                if len(self.river) > 1:
+                    if self.river[1] != 1:
+                        self.river = self.river[2:]
+                    else:
+                        cardId = 2
+                        while cardId < len(self.river) and self.river[cardId] == 1:
+                            cardId += 1
+                        if cardId < len(self.river):
+                            del self.river[cardId]
+                        self.river = self.river[1:]
                 else:
-                    cardId = 2
-                    while cardId < len(self.river) and self.river[cardId] == 1:
-                        cardId += 1
-                    if cardId < len(self.river):
-                        self.river = self.river[:cardId] + self.river[cardId+1:]
-                    self.river = self.river[1:]
+                    self.river = []
+            elif self.pendingCard < self.river[0]:
+                self.river = self.river[1:]
+                self.river.append(self.pendingCard)
             else:
-                self.river = []
-        elif self.deck[0] < self.river[0]:
-            self.river = self.river[1:]
-            self.river.append(self.deck[0])
-        else:
-            self.river.append(self.deck[0])
+                self.river.append(self.pendingCard)
 
-        self.deck = self.deck[1:]
+            self.pendingCard = 0
 
-    def deckToCanal(self):
-        self.canal.append(self.deck[0])
-        self.deck = self.deck[1:]
+    def cardToCanal(self):
+        if self.pendingCard != 0:
+            self.canal.append(self.pendingCard)
+            self.pendingCard = 0
 
     def canalToRiver(self):
-        if len(self.river) == 0:
-            self.river.append(self.canal[0])
-        elif self.canal[0] == self.river[0] and self.canal[0] != 1: # Aces can't cancel out
-            if len(self.river) > 1:
-                if self.river[1] != 1:
-                    self.river = self.river[2:]
+        if (len(self.canal) > 0) and (self.pendingCard == 0):
+            if len(self.river) == 0:
+                self.river.append(self.canal[0])
+            elif self.canal[0] == self.river[0] and self.canal[0] != 1: # Aces can't cancel out
+                if len(self.river) > 1:
+                    if self.river[1] != 1:
+                        self.river = self.river[2:]
+                    else:
+                        cardId = 2
+                        while cardId < len(self.river) and self.river[cardId] == 1:
+                            cardId += 1
+                        if cardId < len(self.river):
+                            del self.river[cardId]
+                        self.river = self.river[1:]
                 else:
-                    cardId = 2
-                    while cardId < len(self.river) and self.river[cardId] == 1:
-                        cardId += 1
-                    if cardId < len(self.river):
-                        self.river = self.river[:cardId] + self.river[cardId+1:]
-                    self.river = self.river[1:]
+                    self.river = []
+            elif self.canal[0] < self.river[0]:
+                self.river = self.river[1:]
+                self.river.append(self.canal[0])
             else:
-                self.river = []
-        elif self.canal[0] < self.river[0]:
-            self.river = self.river[1:]
-            self.river.append(self.canal[0])
-        else:
-            self.river.append(self.canal[0])
+                self.river.append(self.canal[0])
 
-        self.canal = self.canal[1:]
+            self.canal = self.canal[1:]
 
 # TODO: Long term - Change to create node tree with states/heuristic value in each node - enables
 #  more optimization and loop detection
@@ -221,7 +244,8 @@ class AIAgent:
             #    result = 101  # Potential winning situation, include for now since we did before
 
         if result == -1:
-            result = 100 - (len(gameState.river) + len(gameState.canal)) + gameState.river.count(1)  # TODO: Add 1s in canal as well?
+            result = 100 - (len(gameState.river) + len(gameState.canal)) + gameState.river.count(1)
+            #TODO: Change heuristic to include pendingCard?
 
         return result
 
@@ -236,28 +260,34 @@ class AIAgent:
             rating = currHeuristic
         else:
             tempResult = 0
-            if len(gameState.deck) > 0:
-                tempResult = self.stateSearch(GameState(gameState, Move.DECK_TO_RIVER), depth + 1)
+            if gameState.pendingCard != 0:
+                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_RIVER), depth + 1) #TODO: Just pass in depth so that tree always terminates without pendingCard?
                 if tempResult[0] > rating:
                     rating = tempResult[0]
-                    nextMove = Move.DECK_TO_RIVER
-                tempResult = self.stateSearch(GameState(gameState, Move.DECK_TO_CANAL), depth + 1)
+                    nextMove = Move.CARD_TO_RIVER
+                tempResult = self.stateSearch(GameState(gameState, Move.CARD_TO_CANAL), depth + 1)
                 if tempResult[0] > rating:
                     rating = tempResult[0]
-                    nextMove = Move.DECK_TO_CANAL
-            if (len(gameState.river) > 0) and (len(gameState.deck) > 0 or len(gameState.canal) > 0) and (gameState.river[0] == 1 or gameState.river[0] == 2 or gameState.river[0] == 3):
-                passState = prevState  # Pass on initial game state in river to river chain to detect loops
-                if passState == 0:
-                    passState = gameState
-                tempResult = self.stateSearch(GameState(gameState, Move.RIVER_TO_RIVER), depth + 1, passState)
-                if tempResult[0] > rating:
-                    rating = tempResult[0]
-                    nextMove = Move.RIVER_TO_RIVER
-            if len(gameState.canal) > 0:
-                tempResult = self.stateSearch(GameState(gameState, Move.CANAL_TO_RIVER), depth + 1)
-                if tempResult[0] > rating:
-                    rating = tempResult[0]
-                    nextMove = Move.CANAL_TO_RIVER
+                    nextMove = Move.CARD_TO_CANAL
+            else:
+                if len(gameState.canal) > 0: # NOTE: Used to be last
+                    tempResult = self.stateSearch(GameState(gameState, Move.CANAL_TO_RIVER), depth + 1)
+                    if tempResult[0] > rating:
+                        rating = tempResult[0]
+                        nextMove = Move.CANAL_TO_RIVER
+                if len(gameState.deck) > 0:
+                    tempResult = self.stateSearch(GameState(gameState, Move.DRAW_CARD), depth + 1)
+                    if tempResult[0] > rating:
+                        rating = tempResult[0]
+                        nextMove = Move.DRAW_CARD
+                if (len(gameState.river) > 0) and (len(gameState.deck) > 0 or len(gameState.canal) > 0) and (gameState.river[0] == 1 or gameState.river[0] == 2 or gameState.river[0] == 3):
+                    passState = prevState  # Pass on initial game state in river to river chain to detect loops
+                    if passState == 0:
+                        passState = gameState
+                    tempResult = self.stateSearch(GameState(gameState, Move.RIVER_TO_RIVER), depth + 1, passState)
+                    if tempResult[0] > rating:
+                        rating = tempResult[0]
+                        nextMove = Move.RIVER_TO_RIVER
             # ADD ADDITIONAL MOVES HERE
             if nextMove == Move.NONE: # No moves were valid, return value of current state
                 rating = self.heuristic(gameState)
@@ -271,9 +301,12 @@ class AIAgent:
         gameDone = False
         prevStater2r = 0
         rating, move = 0, Move.NONE
+        prevMoves = []
 
         while not gameDone:
-            rating, move = self.stateSearch(game, 0, prevStater2r)
+            #rating, move = self.stateSearch(game, 0, prevStater2r)
+
+            rating = self.heuristic(game)
 
             if rating == 101:
                 gameDone = True
@@ -281,6 +314,17 @@ class AIAgent:
             elif rating == 0:
                 gameDone = True
             else:
+                moveLib = {Move.DRAW_CARD: 0, Move.CARD_TO_RIVER: 0, Move.CARD_TO_CANAL: 0, Move.CANAL_TO_RIVER: 0, Move.RIVER_TO_RIVER: 0}
+
+                for i in range(numPossibles):
+                    rating, move = self.stateSearch(game.generatePossibleState(), 0, prevStater2r)
+
+                    if move != Move.NONE:
+                        moveLib[move] += 1
+
+                move = max(moveLib, key=moveLib.get)
+                rating = moveLib[move] / numPossibles # NOTE: Changes meaning of rating for printing
+
                 if printInfo:
                     print(rating)
                     print(move)
@@ -288,20 +332,14 @@ class AIAgent:
                 if move == Move.RIVER_TO_RIVER:
                     if prevStater2r == 0:
                         prevStater2r = game
-                    #if len(prevMoves) > 12:
-                    #    if prevMoves[-12:].count(Move.RIVER_TO_RIVER) == 12:
-                    #        print("Break!")
-                    #        for i in prevStates:
-                    #            print("_____")
-                    #            print(i)
-                    #        if len(game.deck) > 0:
-                    #            move = Move.DECK_TO_RIVER
-                    #        else:
-                    #            gameDone = True
+                    if len(prevMoves) > 12:
+                        if prevMoves[-12:].count(Move.RIVER_TO_RIVER) == 12:
+                            print("Loop!")
+                            gameDone = True
                 else:
                     prevStater2r = 0
 
-                #prevMoves.append(move)
+                prevMoves.append(move)
                 game = GameState(game, move)
         if printInfo:
             print("Final State:")
