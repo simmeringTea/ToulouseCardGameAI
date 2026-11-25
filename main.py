@@ -73,9 +73,9 @@ import math
 # Same moves, depth  9, after enforcing all 4 aces to win: 97.68% (10000) (2.421 sec/test) (post PC upgrade)
 # Same moves, depth 10, after enforcing all 4 aces to win: 97.80% (1000)
 masterDeck = []
-numTests = 10000
+numTests = 1
 searchDepth = 6
-numPossibles = 1
+numPossibles = 100
 numSuccess = 0
 
 printStuff = False
@@ -302,9 +302,16 @@ class AIAgent:
         prevStater2r = 0
         rating, move = 0, Move.NONE
         prevMoves = []
+        possiblesData = []
 
         while not gameDone:
             #rating, move = self.stateSearch(game, 0, prevStater2r)
+
+            currRecMove = Move.NONE
+            currPercent = 0
+            noDiffMoveWaterMark = 0
+            movePerDiffWaterMark = 0
+            perDiffTolerance = 0.05
 
             rating = self.heuristic(game)
 
@@ -321,6 +328,16 @@ class AIAgent:
 
                     if move != Move.NONE:
                         moveLib[move] += 1
+                        if max(moveLib, key=moveLib.get) != currRecMove:
+                            currRecMove = move
+                            noDiffMoveWaterMark = i + 1
+
+                        rat = moveLib[currRecMove] / (i + 1)
+                        if abs(rat - currPercent) > perDiffTolerance:
+                            movePerDiffWaterMark = i + 1
+                        currPercent = rat
+
+                possiblesData.append([noDiffMoveWaterMark, movePerDiffWaterMark, currRecMove, currPercent])
 
                 move = max(moveLib, key=moveLib.get)
                 rating = moveLib[move] / numPossibles # NOTE: Changes meaning of rating for printing
@@ -344,6 +361,15 @@ class AIAgent:
         if printInfo:
             print("Final State:")
             print(game)
+
+        print(possiblesData)
+        print("Maximum no move change:   ", (max(sublist[0] for sublist in possiblesData)))
+        print("Average no move change:   ", (sum(sublist[0] for sublist in possiblesData) / len(possiblesData)))
+        print("Maximum within tolerance: ", (max(sublist[1] for sublist in possiblesData)))
+        print("Average within tolerance: ", (sum(sublist[1] for sublist in possiblesData) / len(possiblesData)))
+        print("Lowest move certainty:    ", (min(sublist[3] for sublist in possiblesData)))
+        print("Average move certainty:   ", (sum(sublist[3] for sublist in possiblesData) / len(possiblesData)))
+
         return gameWon
 
 
