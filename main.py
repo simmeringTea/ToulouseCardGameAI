@@ -74,8 +74,8 @@ import math
 # Same moves, depth 10, after enforcing all 4 aces to win: 97.80% (1000)
 masterDeck = []
 numTests = 10000
-searchDepth = 6
-numPossibles = 1
+searchDepth = 4
+numPossibles = 20
 numSuccess = 0
 
 printStuff = False
@@ -124,10 +124,10 @@ class GameState:
             elif move == Move.DRAW_CARD:
                 self.drawCard()
 
-        if len(self.river) > 0 and self.river[0] == 1 and self.river.count(1) != len(self.river):
-            while self.river[0] == 1:
-                self.river.append(1)
-                self.river = self.river[1:]
+#        if len(self.river) > 0 and self.river[0] == 1 and self.river.count(1) != len(self.river):
+#            while self.river[0] == 1:
+#                self.river.append(1)
+#                self.river = self.river[1:]
 
         return
 
@@ -137,7 +137,11 @@ class GameState:
         return False
 
     def __str__(self):
-        return "Canal: " + str(self.canal) + "\nRiver: " + str(self.river) + "\nDeck: " + str(self.deck) + "\nCard: " + str(self.pendingCard)
+        prntStr = ""
+        if self.pendingCard != 0:
+            prntStr += "Card: " + str(self.pendingCard) + "\n"
+        prntStr += "Canal: " + str(self.canal) + "\nRiver: " + str(self.river) + "\nDeck: " + str(self.deck)
+        return prntStr
 
     def generatePossibleState(self):
         possibleState = GameState(prevState=self)
@@ -166,17 +170,9 @@ class GameState:
         if (self.pendingCard != 0):
             if len(self.river) == 0:
                 self.river.append(self.pendingCard)
-            elif self.pendingCard == self.river[0] and self.pendingCard != 1: # Aces can't cancel out
+            elif self.pendingCard == self.river[0]:
                 if len(self.river) > 1:
-                    if self.river[1] != 1:
-                        self.river = self.river[2:]
-                    else:
-                        cardId = 2
-                        while cardId < len(self.river) and self.river[cardId] == 1:
-                            cardId += 1
-                        if cardId < len(self.river):
-                            del self.river[cardId]
-                        self.river = self.river[1:]
+                    self.river = self.river[2:]
                 else:
                     self.river = []
             elif self.pendingCard < self.river[0]:
@@ -196,17 +192,9 @@ class GameState:
         if (len(self.canal) > 0) and (self.pendingCard == 0):
             if len(self.river) == 0:
                 self.river.append(self.canal[0])
-            elif self.canal[0] == self.river[0] and self.canal[0] != 1: # Aces can't cancel out
+            elif self.canal[0] == self.river[0]:
                 if len(self.river) > 1:
-                    if self.river[1] != 1:
-                        self.river = self.river[2:]
-                    else:
-                        cardId = 2
-                        while cardId < len(self.river) and self.river[cardId] == 1:
-                            cardId += 1
-                        if cardId < len(self.river):
-                            del self.river[cardId]
-                        self.river = self.river[1:]
+                    self.river = self.river[2:]
                 else:
                     self.river = []
             elif self.canal[0] < self.river[0]:
@@ -230,22 +218,12 @@ class AIAgent:
 
     # Higher value is better
     def heuristic(self, gameState):
-        result = -1
-        if len(gameState.canal) == 0:
-            if len(gameState.deck) == 0:  # end of game because we can't remove more cards
-                if gameState.river.count(1) < len(gameState.river):  # we lost
-                    result = 0
-                else:  # we won at the very end
-                    result = 101
-            elif (len(gameState.river) == 4) and (gameState.river[0] == 1): # length of river used to be > 0
-                if gameState.river.count(gameState.river[0]) == len(gameState.river):
-                    result = 101  # Winning situation
-            #elif len(gameState.river) == 0:
-            #    result = 101  # Potential winning situation, include for now since we did before
+        result = 101 - (len(gameState.river) + len(gameState.canal))
+        if gameState.pendingCard != 0:
+            result -= 1
 
-        if result == -1:
-            result = 100 - (len(gameState.river) + len(gameState.canal)) + gameState.river.count(1)
-            #TODO: Change heuristic to include pendingCard?
+        if len(gameState.deck) == 0 and result != 101:
+            result = 0 # we lost
 
         return result
 
@@ -326,6 +304,7 @@ class AIAgent:
                 rating = moveLib[move] / numPossibles # NOTE: Changes meaning of rating for printing
 
                 if printInfo:
+                    print()
                     print(rating)
                     print(move)
                     print(game)
