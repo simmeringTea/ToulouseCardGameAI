@@ -75,8 +75,7 @@ import math
 masterDeck = []
 numTests = 10000
 searchDepth = 6
-numPossibles = 1
-numSuccess = 0
+numPossibles = 20
 
 printStuff = False
 
@@ -95,8 +94,8 @@ class GameState:
     canal = []
     pendingCard = 0
 
-    def __init__(self, prevState=0, move=Move.NONE):
-        if prevState == 0:
+    def __init__(self, prevState=None, move=Move.NONE):
+        if prevState is None:
             self.deck = []
             self.river = []
             self.canal = []
@@ -138,6 +137,41 @@ class GameState:
 
     def __str__(self):
         return "Canal: " + str(self.canal) + "\nRiver: " + str(self.river) + "\nDeck: " + str(self.deck) + "\nCard: " + str(self.pendingCard)
+
+    def display(self):
+        prntStr = ""
+        if self.pendingCard != 0:
+            prntStr += "Card: " + str(self.pendingCard) + "\n"
+        prntStr += "Canal: " + str(self.canal) + "\nRiver: " + str(self.river)
+
+        if len(self.deck) > 0:
+            prntStr += "\nDeck: " + str(len(self.deck)) + " cards left"
+        return prntStr
+
+    def getValidMoves(self):
+        validMoves = []
+
+        if self.pendingCard != 0:
+            validMoves.append(Move.CARD_TO_RIVER)
+            validMoves.append(Move.CARD_TO_CANAL)
+        else:
+            if len(self.canal) > 0:  # NOTE: Used to be last
+                validMoves.append(Move.CANAL_TO_RIVER)
+            if len(self.deck) > 0:
+                validMoves.append(Move.DRAW_CARD)
+            if (len(self.river) > 0) and (len(self.deck) > 0 or len(self.canal) > 0) and (
+                    self.river[0] == 1 or self.river[0] == 2 or self.river[0] == 3):
+                validMoves.append(Move.RIVER_TO_RIVER)
+        if len(validMoves) == 0:
+            validMoves.append(Move.NONE)
+
+        return validMoves
+
+    def rotateAces(self):
+        if len(self.river) > 0 and self.river[0] == 1 and self.river.count(1) != len(self.river):
+            while self.river[0] == 1:
+                self.river.append(1)
+                self.river = self.river[1:]
 
     def generatePossibleState(self):
         possibleState = GameState(prevState=self)
@@ -270,7 +304,7 @@ class AIAgent:
                     rating = tempResult[0]
                     nextMove = Move.CARD_TO_CANAL
             else:
-                if len(gameState.canal) > 0: # NOTE: Used to be last
+                if (len(gameState.canal) > 0):# and (len(gameState.river) > 0) and (gameState.canal[0] <= gameState.river[0]): # NOTE: Used to be last
                     tempResult = self.stateSearch(GameState(gameState, Move.CANAL_TO_RIVER), depth + 1)
                     if tempResult[0] > rating:
                         rating = tempResult[0]
@@ -293,6 +327,21 @@ class AIAgent:
                 rating = self.heuristic(gameState)
 
         return rating, nextMove
+
+    def singleMoveSearch(self, game):
+        moveLib = {Move.DRAW_CARD: 0, Move.CARD_TO_RIVER: 0, Move.CARD_TO_CANAL: 0, Move.CANAL_TO_RIVER: 0,
+                   Move.RIVER_TO_RIVER: 0}
+
+        for i in range(numPossibles):
+            rating, move = self.stateSearch(game.generatePossibleState(), 0)
+
+            if move != Move.NONE:
+                moveLib[move] += 1
+
+        move = max(moveLib, key=moveLib.get)
+        rating = moveLib[move] / numPossibles
+
+        return rating, move
 
     def simulate(self, game=None, printInfo=False):
         if game == None:
@@ -325,6 +374,9 @@ class AIAgent:
                 move = max(moveLib, key=moveLib.get)
                 rating = moveLib[move] / numPossibles # NOTE: Changes meaning of rating for printing
 
+                if rating == 0:
+                    gameDone = True
+
                 if printInfo:
                     print(rating)
                     print(move)
@@ -347,92 +399,213 @@ class AIAgent:
         return gameWon
 
 
-print("Beginning Simulation...")
-
 def printOut(str):
     if printStuff:
         print(str)
 
+def runSim():
+    print("Beginning Simulation...")
 
-ai = AIAgent(searchDepth)
+    numSuccess = 0
+    ai = AIAgent(searchDepth)
 
-currTimeSum = 0
-startTime = 0
+    currTimeSum = 0
+    startTime = 0
 
-testsHundreth = numTests / 100
-nextHundreth = testsHundreth
-hundrethsDone = 0
-tenthsDone = 0
+    testsHundreth = numTests / 100
+    nextHundreth = testsHundreth
+    hundrethsDone = 0
+    tenthsDone = 0
 
-lostGames = []
+    lostGames = []
 
-for t in range(numTests):
-    gameSim = GameState()
-    gameCopy = GameState(gameSim)
-    startTime = time.time()
-    if ai.simulate(gameSim, printStuff) == True:
-        numSuccess += 1
-        #print("Win!")
-    else:
-        lostGames.append(gameCopy)
-        #print("Loss")
-    currTimeSum += (time.time() - startTime)
-
-    if t >= nextHundreth:
-        while t >= nextHundreth:
-            hundrethsDone += 1
-            nextHundreth += testsHundreth
-        if hundrethsDone >= tenthsDone + 10:
-            while hundrethsDone >= tenthsDone + 10:
-                tenthsDone += 10
-            print()
-            avgTimePerTest = currTimeSum / t
-            minutesLeft = (avgTimePerTest * (numTests - t)) / 60
-            if minutesLeft > 60:
-                expectedRemainingHr = "{:.2f}".format(minutesLeft / 60)
-                print(str(tenthsDone) + "% complete, " + expectedRemainingHr + " hours remaining")
-            elif minutesLeft < 1:
-                expectedRemainingSec = "{:.2f}".format(minutesLeft * 60)
-                print(str(tenthsDone) + "% complete, " + expectedRemainingSec + " seconds remaining")
-            else:
-                expectedRemainingMin = "{:.2f}".format(minutesLeft)
-                print(str(tenthsDone) + "% complete, " + expectedRemainingMin + " minutes remaining")
+    for t in range(numTests):
+        gameSim = GameState()
+        gameCopy = GameState(gameSim)
+        startTime = time.time()
+        if ai.simulate(gameSim, printStuff) == True:
+            numSuccess += 1
+            #print("Win!")
         else:
-            print(".", end='')
+            lostGames.append(gameCopy)
+            #print("Loss")
+        currTimeSum += (time.time() - startTime)
+
+        if t >= nextHundreth:
+            while t >= nextHundreth:
+                hundrethsDone += 1
+                nextHundreth += testsHundreth
+            if hundrethsDone >= tenthsDone + 10:
+                while hundrethsDone >= tenthsDone + 10:
+                    tenthsDone += 10
+                print()
+                avgTimePerTest = currTimeSum / t
+                minutesLeft = (avgTimePerTest * (numTests - t)) / 60
+                if minutesLeft > 60:
+                    expectedRemainingHr = "{:.2f}".format(minutesLeft / 60)
+                    print(str(tenthsDone) + "% complete, " + expectedRemainingHr + " hours remaining")
+                elif minutesLeft < 1:
+                    expectedRemainingSec = "{:.2f}".format(minutesLeft * 60)
+                    print(str(tenthsDone) + "% complete, " + expectedRemainingSec + " seconds remaining")
+                else:
+                    expectedRemainingMin = "{:.2f}".format(minutesLeft)
+                    print(str(tenthsDone) + "% complete, " + expectedRemainingMin + " minutes remaining")
+            else:
+                print(".", end='')
 
 
-print()
-print("Number of Tests:     ", numTests)
-print("Number of Successes: ", numSuccess)
-print("Success Rate:        ", (numSuccess/numTests) * 100, "%")
-print("Total Time Spent:    " + "{:.2f}".format(currTimeSum/60) + " minutes")
-print("Average Test Time:   " + "{:.3f}".format(currTimeSum/numTests) + " seconds")
-print()
-#print("Lost Games:")
-#
-#for i in lostGames:
-#    print(i)
+    print()
+    print("Number of Tests:     ", numTests)
+    print("Number of Successes: ", numSuccess)
+    print("Success Rate:        ", (numSuccess/numTests) * 100, "%")
+    print("Total Time Spent:    " + "{:.2f}".format(currTimeSum/60) + " minutes")
+    print("Average Test Time:   " + "{:.3f}".format(currTimeSum/numTests) + " seconds")
+    print()
+    #print("Lost Games:")
+    #
+    #for i in lostGames:
+    #    print(i)
 
 
-#deepAI = AIAgent(13)
-#newWins = 0
-#for i in lostGames:
-#    if deepAI.simulate(i) == True:
-#        newWins += 1
+    #deepAI = AIAgent(13)
+    #newWins = 0
+    #for i in lostGames:
+    #    if deepAI.simulate(i) == True:
+    #        newWins += 1
 
-#print()
-#print("Additional Wins from DeepAI: ", newWins)
+    #print()
+    #print("Additional Wins from DeepAI: ", newWins)
+
+def userPlay():
+    movePrint = {Move.NONE: "", Move.DRAW_CARD: "[D] Draw Card", Move.RIVER_TO_RIVER: "[R] Move Front of River to Back", Move.CANAL_TO_RIVER: "[C] Move Canal to River", Move.CARD_TO_RIVER: "[R] Place Card in River", Move.CARD_TO_CANAL: "[C] Place Card in Canal"}
+    validActions = ["Q", "D", "R", "C"]
+
+    game = GameState()
+    userAI = AIAgent(searchDepth)
+    stillPlaying = True
+    gaveUp = False
+    moveHistory = []
+
+    print("Shuffling the deck...")
+    aiResult = userAI.simulate(game)
+
+    while stillPlaying:
+        print(game.display())
+        print()
+
+        gameHeuristic = userAI.heuristic(game)
+        if gameHeuristic == 101 or gameHeuristic == 0 or gaveUp:
+            stillPlaying = False
+
+            if gameHeuristic == 101:
+                print("You won!")
+            else:
+                print("You lost :(")
+
+            print()
+            if aiResult:
+                print("The AI won this game")
+            else:
+                print("The AI lost this game")
+
+            print()
+            numDiffMoves = 0
+            diffStr = ""
+            for moveData in moveHistory:
+                if moveData[0] != moveData[1]:
+                    numDiffMoves += 1
+                    diffStr += moveData[3].display() + "\n"
+                    diffStr += "Your Move: " + moveData[0].name + "\n"
+                    diffStr += "AI's Move: " + moveData[1].name + " with certainty " + str(moveData[2]) + "\n"
+                    diffStr += "\n"
+
+            print("You agreed with the AI ", str((numDiffMoves / len(moveHistory)) * 100), "% of the time.")
+            print()
+            print("Would you like to see the differences (Y/N)? ", end="")
+            userInput = input().upper()
+            if userInput == "Y":
+                print("Here's where you and the AI differed:")
+                print()
+                print(diffStr)
+
+        else:
+            userMoves = game.getValidMoves()
+            if userMoves[0] == Move.NONE:
+                print("Error, no valid moves found")
+                stillPlaying = False
+            else:
+                aiRat, aiMove = userAI.singleMoveSearch(game)
+                print("Choose an action (or press Q to quit): ", end="")
+                print()
+                for move in userMoves:
+                    print(movePrint[move])
+
+                inputInvalid = True
+                while inputInvalid:
+                    inputInvalid = False
+                    userInput = input().upper()
+                    if userInput not in validActions:
+                        inputInvalid = True
+                    else:
+                        if userInput == "Q":
+                            gaveUp = True
+                        elif userInput == "R":
+                            if Move.RIVER_TO_RIVER in userMoves:
+                                moveHistory.append([Move.RIVER_TO_RIVER, aiMove, aiRat, GameState(game)])
+                                game.riverToRiver()
+                            elif Move.CARD_TO_RIVER in userMoves:
+                                moveHistory.append([Move.CARD_TO_RIVER, aiMove, aiRat, GameState(game)])
+                                game.cardToRiver()
+                            else:
+                                inputInvalid = True
+                        elif userInput == "C":
+                            if Move.CANAL_TO_RIVER in userMoves:
+                                moveHistory.append([Move.CANAL_TO_RIVER, aiMove, aiRat, GameState(game)])
+                                game.canalToRiver()
+                            elif Move.CARD_TO_CANAL in userMoves:
+                                moveHistory.append([Move.CARD_TO_CANAL, aiMove, aiRat, GameState(game)])
+                                game.cardToCanal()
+                            else:
+                                inputInvalid = True
+                        elif userInput == "D":
+                            if Move.DRAW_CARD in userMoves:
+                                moveHistory.append([Move.DRAW_CARD, aiMove, aiRat, GameState(game)])
+                                game.drawCard()
+                            else:
+                                inputInvalid = True
+                        else:
+                            inputInvalid = True
+
+                    if inputInvalid:
+                        print("Invalid input, please try again: ", end="")
+
+                game.rotateAces()
+
+    return
 
 
+def main():
+    while True:
+        print("Press S to run simulation, press P to play a game, or press Q to quit: ", end="")
+        validChoices = ["S", "P", "Q"]
 
+        userChoice = input().upper()
+        while userChoice not in validChoices:
+            print("Invalid input, please try again: ", end="")
+            userChoice = input().upper()
 
+        print()
+        if userChoice == "S":
+            runSim()
+        elif userChoice == "P":
+            userPlay()
+        else:
+            break
 
+        print()
 
-
-
-
-
-
+if __name__ == "__main__":
+    main()
 
 def old():
     for i in range(13):
